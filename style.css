@@ -104,3 +104,7 @@ body.dark .hl { background: rgba(255, 214, 0, .35); mix-blend-mode: normal; }
 .note.hlnote { border-left: 4px solid #f5c400; }
 .note.hlnote .txt { font-style: italic; }
 .note.hlnote .txt::before { content: "🖍 "; font-style: normal; }
+.mic .ic-ok { display: none; }
+.mic.active .ic-ok { display: block; }
+.mic.active .ic-mic { display: none; }
+.side-btn.cancel { background: #fff; color: #d64545; font-size: 20px; font-weight: 700; }

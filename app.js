@@ -539,9 +539,10 @@ hookClaude();
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 function wireDictation(d) {
-  d.onPartial(({ text }) => showTranscript('“' + text + '”'));
+  d.onPartial(({ text }) => { mic.interim = text || ''; showTranscript('“' + text + '”  · bấm ✓ để chốt'); });
   d.onFinal(({ text }) => {
     text = (text || '').trim();
+    mic.interim = '';
     if (!text) return;
     showTranscript('“' + text + '”');
     handleSpeech(text);
@@ -551,7 +552,12 @@ function wireDictation(d) {
     mic.on = st === 'listening';
     setMicUI();
     if (mic.on) showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú… (bấm mic để chốt)' : 'Đang nghe… (nói xong bấm mic để chốt)');
-    else { setTimeout(() => { if (!mic.on) showTranscript(''); }, 1500); mic.wantOn = false; }
+    else {
+      // Bấm ✓ mà máy chưa kịp trả câu chốt: dùng phần đã nghe được
+      if (mic.manualDone && mic.interim.trim()) { const t = mic.interim.trim(); mic.interim = ''; handleSpeech(t); }
+      mic.manualDone = false;
+      setTimeout(() => { if (!mic.on) showTranscript(''); }, 1500); mic.wantOn = false;
+    }
   });
 }
 function startDictation() {
@@ -564,11 +570,16 @@ function startDictation() {
     } else toast('Chưa bật được micro, thử bấm lại nhé');
   });
 }
-const mic = { rec: null, on: false, wantOn: false, finalText: '' };
+const mic = { rec: null, on: false, wantOn: false, finalText: '', interim: '', manualDone: false };
 
 function setMicUI() {
+  const active = mic.on || state.awaitingNote;
   $('btnMic').classList.toggle('listening', mic.on && !state.awaitingNote);
   $('btnMic').classList.toggle('waiting-note', state.awaitingNote);
+  $('btnMic').classList.toggle('active', active);
+  $('btnMic').setAttribute('aria-label', active ? 'Chốt câu vừa nói' : 'Bấm để nói');
+  $('btnCancel').hidden = !active;
+  $('btnKeyboard').hidden = active;
 }
 function showTranscript(text) {
   const t = $('transcript');
@@ -590,7 +601,7 @@ function startListening() {
   rec.interimResults = true;
   rec.continuous = false;
   rec.maxAlternatives = 1;
-  mic.rec = rec; mic.finalText = '';
+  mic.rec = rec; mic.finalText = ''; mic.interim = ''; mic.manualDone = false;
   rec.onstart = () => { mic.on = true; setMicUI(); showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú… (bấm mic để chốt)' : 'Đang nghe… (nói xong bấm mic để chốt)'); };
   rec.onresult = e => {
     let interim = '', fin = '';
@@ -599,7 +610,8 @@ function startListening() {
       if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
     }
     if (fin) mic.finalText += fin;
-    showTranscript('“' + (mic.finalText + interim).trim() + '”  · bấm mic để chốt');
+    mic.interim = interim;
+    showTranscript('“' + (mic.finalText + interim).trim() + '”  · bấm ✓ để chốt');
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
@@ -611,25 +623,38 @@ function startListening() {
     }
   };
   rec.onend = () => {
+    if (mic.rec !== rec) return;
     mic.on = false; setMicUI();
-    const text = mic.finalText.trim();
-    if (text) handleSpeech(text);
+    const text = (mic.finalText + ' ' + mic.interim).trim();
+    if (mic.manualDone) { mic.manualDone = false; }
+    else if (text) handleSpeech(text);
     else { showTranscript(''); if (!mic.wantOn && !state.awaitingNote) resumeReading(); }
     if (mic.wantOn || state.awaitingNote) setTimeout(() => { if ((mic.wantOn || state.awaitingNote) && !mic.on && !tts.on && state.book) startListening(); }, 350);
   };
   try { rec.start(); } catch (e) { console.warn(e); }
 }
+// Nút ✓: chốt ngay những gì đã nghe được và thực hiện lệnh
 function finishListening() {
   mic.wantOn = false;
-  showTranscript('Đang xử lý…');
-  if (caps.dictation) caps.dictation.stop().catch(() => {});
-  else try { mic.rec?.stop(); } catch {}
+  mic.manualDone = true;
+  if (caps.dictation) { showTranscript('Đang xử lý…'); caps.dictation.stop().catch(() => {}); return; }
+  const text = (mic.finalText + ' ' + mic.interim).trim();
+  const rec = mic.rec;
+  mic.rec = null; mic.on = false;
+  try { rec?.abort(); } catch {}
+  setMicUI();
+  if (text) handleSpeech(text);
+  else { showTranscript(''); toast('Chưa nghe được gì, bạn bấm mic và nói lại nhé'); resumeReading(); }
+  if (state.awaitingNote) setTimeout(() => { if (state.awaitingNote && !mic.on) startListening(); }, 350);
 }
+// Nút ✕: huỷ, không làm gì cả
 function stopListening() {
   mic.wantOn = false;
   state.awaitingNote = false;
+  mic.interim = ''; mic.finalText = ''; mic.manualDone = false;
   if (caps.dictation) { caps.dictation.stop().catch(() => {}); }
-  try { mic.rec?.abort(); } catch {}
+  const rec = mic.rec; mic.rec = null;
+  try { rec?.abort(); } catch {}
   mic.on = false; setMicUI(); showTranscript('');
 }
 
@@ -740,10 +765,11 @@ $('viewer').addEventListener('touchstart', () => { if (auto.on) stopAuto(); }, {
 $('btnMic').addEventListener('click', () => {
   // Đang nghe: bấm lần nữa để chốt câu và thực hiện luôn
   if (mic.on) { finishListening(); return; }
-  if (state.awaitingNote) { stopListening(); resumeReading(); return; }
+  if (state.awaitingNote) { startListening(); return; }
   mic.wantOn = settings.continuous;
   startListening();
 });
+$('btnCancel').addEventListener('click', () => { stopListening(); toast('Đã huỷ'); resumeReading(); });
 $('btnStop').addEventListener('click', () => { stopAll(); toast('Đã dừng'); });
 $('btnKeyboard').addEventListener('click', () => { const f = $('cmdForm'); f.hidden = !f.hidden; if (!f.hidden) $('cmdInput').focus(); });
 $('cmdForm').addEventListener('submit', e => {
