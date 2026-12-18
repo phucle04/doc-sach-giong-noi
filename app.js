@@ -901,6 +901,8 @@ async function askAI(utterance) {
   stopAgentTalk();
   ai.busy = true;
   showAnswer('Gemini đang suy nghĩ…', true);
+  const t0 = Date.now();
+  const tick = setInterval(() => { if (ai.busy) showAnswer(`Gemini đang suy nghĩ… ${Math.round((Date.now() - t0) / 1000)}s`, true); }, 1000);
   try {
     const { askAgent } = await loadAgent();
     const nums = [state.current, state.current + 1].filter(n => n <= state.pageCount);
@@ -925,6 +927,7 @@ async function askAI(utterance) {
     const { describeError } = await loadAgent().catch(() => ({ describeError: () => 'Có lỗi khi hỏi Gemini.' }));
     showAnswer(describeError(err));
   } finally {
+    clearInterval(tick);
     ai.busy = false;
     if (mic.wantOn && !mic.on && !busyTalking() && state.book) startListening();
   }

@@ -56,6 +56,7 @@ function pageBlock(num, paras) {
   return `<trang so="${num}">\n` + paras.map((p, i) => `[Đoạn ${i + 1}] ${p}`).join('\n') + '\n</trang>';
 }
 
+const TIMEOUT_MS = 30000;
 class AgentError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
 function parseJson(text) {
@@ -82,18 +83,33 @@ export async function askAgent({ apiKey, model, utterance, book, page, pageCount
       responseMimeType: 'application/json',
       responseJsonSchema: SCHEMA,
       maxOutputTokens: 4000,
+      // Câu lệnh đọc sách không cần suy nghĩ sâu: giảm mức "thinking" để trả lời nhanh
+      thinkingConfig: { thinkingLevel: 'low' },
     },
   };
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body),
-    });
-  } catch { throw new AgentError('network', 0); }
-  const data = await res.json().catch(() => ({}));
+  const send = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    } catch (e) {
+      throw new AgentError(e?.name === 'AbortError' ? 'timeout' : 'network', e?.name === 'AbortError' ? -1 : 0);
+    } finally { clearTimeout(timer); }
+  };
+  let { res, data } = await send();
+  // Model không nhận cấu hình thinking (đời cũ) thì gửi lại không kèm
+  if (res.status === 400 && /thinking/i.test(data?.error?.message || '')) {
+    delete body.generationConfig.thinkingConfig;
+    ({ res, data } = await send());
+  }
   if (!res.ok) throw new AgentError(data?.error?.message || res.statusText, res.status);
 
   const cand = data.candidates?.[0];
@@ -116,6 +132,7 @@ export async function askAgent({ apiKey, model, utterance, book, page, pageCount
 export function describeError(err) {
   const s = err?.status, m = String(err?.message || '');
   if (s === 0) return 'Không kết nối được tới Gemini, kiểm tra mạng nhé.';
+  if (s === -1) return 'Gemini trả lời quá lâu (hơn 30 giây). Thử lại, hoặc chọn model Flash-Lite trong Tuỳ chọn cho nhanh hơn.';
   if (/API key not valid|API_KEY_INVALID/i.test(m) || s === 401) return 'API key Gemini không đúng, bạn kiểm tra lại trong Tuỳ chọn nhé.';
   if (s === 403) return 'Key này chưa được phép dùng Gemini API (bật API trong Google AI Studio).';
   if (s === 404) return 'Không tìm thấy model này, bạn chọn model khác trong Tuỳ chọn.';
