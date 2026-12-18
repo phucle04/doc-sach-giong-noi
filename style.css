@@ -114,3 +114,13 @@ body.dark .hl { background: rgba(255, 214, 0, .35); mix-blend-mode: normal; }
 @keyframes pulseg { 0% { box-shadow: 0 0 0 0 rgba(46,157,91,.5);} 70% { box-shadow: 0 0 0 20px rgba(46,157,91,0);} 100% { box-shadow: 0 0 0 0 rgba(46,157,91,0);} }
 .row .grow { flex: 1; }
 .row .val { min-width: 62px; text-align: center; }
+.answer { position: fixed; left: 12px; right: 12px; bottom: calc(108px + var(--safe-b)); max-height: 42vh; overflow: auto; z-index: 6;
+  background: var(--sheet); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,0,0,.25); padding: 4px 14px 12px; }
+.answer-head { display: flex; justify-content: space-between; align-items: center; color: #c2410c; }
+.answer-text { white-space: pre-wrap; line-height: 1.5; font-size: 16px; }
+.answer.loading .answer-text { color: var(--muted); font-style: italic; }
+.agent-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.agent-title { font-weight: 700; margin-bottom: 8px; }
+.agent-box input[type=password] { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 16px; }
+.agent-box select { font-size: 16px; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.sheet.small { max-height: 85vh; overflow: auto; }

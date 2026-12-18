@@ -47,6 +47,10 @@
     </header>
     <div id="viewer" class="viewer"><div id="pages" class="pages"></div></div>
 
+    <div id="answer" class="answer" hidden>
+      <div class="answer-head"><b>Claude</b><button id="btnCloseAnswer" class="icon-btn" aria-label="Đóng">✕</button></div>
+      <div id="answerText" class="answer-text"></div>
+    </div>
     <div id="transcript" class="transcript" hidden></div>
     <div id="toast" class="toast" hidden></div>
 
@@ -93,6 +97,15 @@
     <label class="row"><input type="checkbox" id="optSpeakBack"> Đọc to phản hồi sau mỗi lệnh</label>
     <div class="row">Cỡ trang
       <button id="btnZoomOut" class="text-btn">−</button><span id="zoomVal">100%</span><button id="btnZoomIn" class="text-btn">＋</button>
+    </div>
+    <div class="agent-box">
+      <div class="agent-title">Trợ lý Claude <span id="agentStatus" class="muted small"></span></div>
+      <input id="optApiKey" type="password" placeholder="Dán API key (sk-ant-…)" autocomplete="off" spellcheck="false">
+      <div class="row"><span class="grow">Model</span>
+        <select id="optModel"><option value="claude-opus-5-5">Opus 5.5 (thông minh nhất)</option><option value="claude-haiku-5-5">Haiku 5.5 (nhanh, rẻ)</option></select>
+      </div>
+      <label class="row"><input type="checkbox" id="optAgentSpeak"> Đọc to câu trả lời của Claude</label>
+      <p class="muted small">Key chỉ lưu trên điện thoại này. Câu nói và chữ của trang đang đọc được gửi tới Claude khi app cần hiểu ý bạn. Lấy key tại console.anthropic.com.</p>
     </div>
     <button id="btnHelp" class="text-btn wide">Xem các câu lệnh giọng nói</button>
   </div>

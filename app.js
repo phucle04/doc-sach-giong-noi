@@ -1,6 +1,9 @@
 import { db, uid } from './db.js';
 import { parse, HELP } from './commands.js';
 import { findPhrase, paragraphs } from './highlight.js';
+// Trợ lý Claude được nạp khi cần (chỉ khi bạn đã nhập API key)
+let agentMod = null;
+const loadAgent = async () => (agentMod ||= await import('./agent.js'));
 
 // Thư viện hiển thị PDF: dùng bản đi kèm app (chạy offline), nếu không có thì tải từ CDN.
 const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
@@ -22,7 +25,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 // ---------- Cài đặt ----------
-const settings = Object.assign({ dark: false, speakBack: false, zoom: 1, autoSec: 5 },
+const settings = Object.assign({ dark: false, speakBack: false, zoom: 1, autoSec: 5, apiKey: '', model: 'claude-opus-5-5', agentSpeak: true },
   JSON.parse(localStorage.getItem('docsach-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('docsach-settings', JSON.stringify(settings));
 document.body.classList.toggle('dark', settings.dark);
@@ -330,6 +333,8 @@ function pickVoice() {
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
+const ai = { busy: false, talking: false };
+const busyTalking = () => tts.on || ai.busy || ai.talking;
 function say(text, onend) {
   if (!('speechSynthesis' in window)) { onend?.(); return; }
   const u = new SpeechSynthesisUtterance(text);
@@ -393,7 +398,7 @@ function stopReading() {
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   updateStopBtn();
   // Chế độ nghe liên tục: đọc xong thì nghe lệnh tiếp
-  if (was && mic.wantOn) setTimeout(() => { if (mic.wantOn && !mic.on && !tts.on && state.book) startListening(); }, 400);
+  if (was && mic.wantOn) setTimeout(() => { if (mic.wantOn && !mic.on && !busyTalking() && state.book) startListening(); }, 400);
 }
 
 function stopAll() { stopAuto(); stopReading(); }
@@ -430,7 +435,7 @@ function refreshBookmarks() {
 }
 
 // "Tô đậm <đoạn>": tìm đoạn trên trang đang đọc (và trang kế bên) rồi tô màu
-async function highlightPhrase(phrase) {
+async function highlightPhrase(phrase, opts = {}) {
   if (!state.pdf) return;
   phrase = phrase.replace(/^(đoạn văn|đoạn|đọan|câu|dòng|chữ|cụm|từ|doạn)([\s:,.]+|$)/i, '').replace(/^(là|sau|này)[:,]?\s+/i, '').trim();
   if (phrase.length < 3) {
@@ -449,7 +454,11 @@ async function highlightPhrase(phrase) {
     if (r.score > 0 && (!best || r.score > best.score + 0.03)) best = { ...r, page: p };
   }
   if (noText) { feedback('Trang này là ảnh scan, không có chữ để tô'); return; }
-  if (!best || best.score < 0.6) { feedback(`Không tìm thấy “${phrase}” trên trang này`); return; }
+  if (!best || best.score < (settings.apiKey && !opts.noAgent ? 0.7 : 0.6)) {
+    // Không thấy nguyên văn: nhờ Claude hiểu ý (VD "tô câu nói về thói quen")
+    if (settings.apiKey && !opts.noAgent) return askClaude('tô đậm ' + phrase);
+    feedback(`Không tìm thấy “${phrase}” trên trang này`); return;
+  }
   const n = { id: uid(), bookId: state.book.id, page: best.page, text: best.text, type: 'highlight', rects: best.rects, created: Date.now() };
   await db.putNote(n);
   state.notes.push(n);
@@ -715,7 +724,7 @@ function startListening() {
     if (mic.manualDone) { mic.manualDone = false; }
     else if (text) handleSpeech(text);
     else { showTranscript(''); if (!mic.wantOn && !state.awaitingNote) resumeReading(); }
-    if (mic.wantOn || state.awaitingNote) setTimeout(() => { if ((mic.wantOn || state.awaitingNote) && !mic.on && !tts.on && state.book) startListening(); }, 350);
+    if (mic.wantOn || state.awaitingNote) setTimeout(() => { if ((mic.wantOn || state.awaitingNote) && !mic.on && !busyTalking() && state.book) startListening(); }, 350);
   };
   try { rec.start(); } catch (e) { console.warn(e); }
 }
@@ -731,7 +740,7 @@ function finishListening() {
   setMicUI();
   if (text) { showTranscript('“' + text + '” ✓'); handleSpeech(text); }
   else { showTranscript(''); toast('Chưa nghe được gì, bạn bấm mic và nói lại nhé'); resumeReading(); }
-  if (state.awaitingNote || mic.wantOn) setTimeout(() => { if ((state.awaitingNote || mic.wantOn) && !mic.on && !tts.on && state.book) startListening(); }, 350);
+  if (state.awaitingNote || mic.wantOn) setTimeout(() => { if ((state.awaitingNote || mic.wantOn) && !mic.on && !busyTalking() && state.book) startListening(); }, 350);
 }
 // Nút ✕: huỷ, không làm gì cả
 function stopListening() {
@@ -780,7 +789,11 @@ async function runCommand(cmd, raw) {
       if (p < 1 || p > state.pageCount) { feedback(`Sách chỉ có ${state.pageCount} trang`); break; }
       scrollToPage(p); flashPage(p); feedback(`Đến trang ${p}`); keepReading = 'restart'; break;
     }
-    case 'note': await addNote(cmd.text); feedback(`Đã ghi chú trang ${state.current}: ${cmd.text}`); break;
+    case 'note':
+      // "Ghi chú ý chính trang này" => nhờ Claude tóm tắt rồi ghi
+      if (settings.apiKey && /^(ý chính|y chinh|tóm tắt|nội dung chính|điểm chính)\b/i.test(cmd.text)) { keepReading = false; await askClaude(raw); break; }
+      await addNote(cmd.text); feedback(`Đã ghi chú trang ${state.current}: ${cmd.text}`); break;
+    case 'ask': keepReading = false; await askClaude(raw); break;
     case 'noteAsk':
       state.awaitingNote = 'note'; setMicUI();
       toast('Mời bạn đọc nội dung ghi chú…', 3000);
@@ -812,6 +825,7 @@ async function runCommand(cmd, raw) {
     case 'readAloud': tts.paused = false; startReading(state.current); toast('Đang đọc to. Nói "dừng" để ngừng.'); return;
     case 'handsOff': if (mic.wantOn) setHands(false); else feedback('Micro đã tắt'); return;
     case 'stop':
+      if (ai.talking) { stopAgentTalk(); return; }
       if (tts.paused || tts.on || auto.on) { stopAll(); feedback('Đã dừng'); }
       else if (mic.wantOn) { setHands(false); }
       else feedback('Đã dừng');
@@ -827,12 +841,110 @@ async function runCommand(cmd, raw) {
     case 'library': keepReading = false; history.back(); break;
     case 'close': closeSheets(); break;
     case 'help': renderHelp(); openSheet('helpPanel'); break;
-    default: toast(`Chưa hiểu lệnh: “${raw}”. Nói "trợ giúp" để xem các lệnh.`, 3500);
+    default:
+      if (settings.apiKey) { keepReading = false; await askClaude(raw); break; }
+      toast(`Chưa hiểu lệnh: “${raw}”. Nói "trợ giúp" để xem các lệnh.`, 3500);
   }
   if (wasReading && keepReading) {
     if (keepReading === 'restart') { tts.paused = false; startReading(state.current); }
     else resumeReading();
   } else if (wasReading) tts.paused = false;
+}
+
+// ================= TRỢ LÝ CLAUDE =================
+function showAnswer(text, loading = false) {
+  const box = $('answer');
+  if (!text) { box.hidden = true; return; }
+  $('answerText').textContent = text;
+  box.classList.toggle('loading', loading);
+  box.hidden = false;
+}
+function agentSay(text) {
+  if (!text || !settings.agentSpeak || !('speechSynthesis' in window)) return;
+  // tạm không nghe để micro không bắt lại giọng đọc
+  if (mic.on) { const r = mic.rec; mic.rec = null; mic.on = false; try { r?.abort(); } catch {} setMicUI(); }
+  ai.talking = true;
+  speechSynthesis.cancel();
+  const parts = chunkText(text);
+  let i = 0;
+  const next = () => {
+    if (!ai.talking) return;
+    if (i >= parts.length) { ai.talking = false; if (mic.wantOn && !mic.on && !busyTalking() && state.book) startListening(); return; }
+    say(parts[i++], next);
+  };
+  next();
+}
+function stopAgentTalk() { if (ai.talking) { ai.talking = false; speechSynthesis.cancel(); } }
+
+async function askClaude(utterance) {
+  if (!state.pdf) return;
+  if (!settings.apiKey) { toast('Nhập API key Claude trong Tuỳ chọn để dùng trợ lý', 3500); return; }
+  stopAgentTalk();
+  ai.busy = true;
+  showAnswer('Claude đang suy nghĩ…', true);
+  try {
+    const { askAgent } = await loadAgent();
+    const nums = [state.current, state.current + 1].filter(n => n <= state.pageCount);
+    const pages = [];
+    for (const num of nums) {
+      const paras = await paragraphs(state.pdf, num, pdfjsLib.Util, state.book.id);
+      pages.push({ num, paras: paras.map(p => p.text) });
+    }
+    const notes = state.notes.filter(n => n.type !== 'highlight' || Math.abs(n.page - state.current) <= 1).slice(-30);
+    const out = await askAgent({
+      apiKey: settings.apiKey, model: settings.model, utterance,
+      book: state.book.name, page: state.current, pageCount: state.pageCount, pages, notes,
+    });
+    ai.busy = false;
+    const done = await runAgentActions(out.actions || []);
+    const msg = [out.reply, ...done].filter(Boolean).join(' ');
+    showAnswer(msg || 'Xong.');
+    agentSay(out.reply);
+  } catch (err) {
+    console.warn(err);
+    ai.busy = false;
+    const { describeError } = await loadAgent().catch(() => ({ describeError: () => 'Có lỗi khi hỏi Claude.' }));
+    showAnswer(describeError(err));
+  } finally {
+    ai.busy = false;
+    if (mic.wantOn && !mic.on && !busyTalking() && state.book) startListening();
+  }
+}
+
+async function runAgentActions(actions) {
+  const done = [];
+  for (const a of actions.slice(0, 6)) {
+    const page = a.page >= 1 && a.page <= state.pageCount ? a.page : state.current;
+    switch (a.type) {
+      case 'goto_page': scrollToPage(page); flashPage(page); done.push(`(Đã đến trang ${page})`); break;
+      case 'scroll': scrollBy(a.amount < 0 ? -1 : 1, Math.min(Math.abs(a.amount) || 1, 1), Math.max(1, Math.round(Math.abs(a.amount)))); break;
+      case 'highlight_text': {
+        const r = await findPhrase(state.pdf, page, a.text, pdfjsLib.Util, state.book.id);
+        if (r && r.score >= 0.6) {
+          const n = { id: uid(), bookId: state.book.id, page, text: r.text, type: 'highlight', rects: r.rects, created: Date.now() };
+          await db.putNote(n); state.notes.push(n); updateNoteBadge(); refreshBookmarks();
+          if (page !== state.current) scrollToPage(page);
+          done.push('(Đã tô đoạn trên trang ' + page + ')');
+        } else done.push('(Không tô được đoạn đó)');
+        break;
+      }
+      case 'add_note': if (a.text) {
+        const n = { id: uid(), bookId: state.book.id, page, text: a.text.trim(), type: 'note', created: Date.now() };
+        await db.putNote(n); state.notes.push(n); updateNoteBadge();
+        done.push('(Đã ghi chú trang ' + page + ')');
+      } break;
+      case 'bookmark': {
+        const n = { id: uid(), bookId: state.book.id, page, text: `Đánh dấu trang ${page}`, type: 'bookmark', created: Date.now() };
+        await db.putNote(n); state.notes.push(n); updateNoteBadge(); refreshBookmarks();
+        done.push('(Đã đánh dấu trang ' + page + ')');
+        break;
+      }
+      case 'read_aloud': startReading(page); break;
+      case 'stop': stopAll(); break;
+    }
+  }
+  if (!$('notesPanel').hidden) renderNotes();
+  return done;
 }
 
 // ================= KHỞI ĐỘNG =================
@@ -858,6 +970,7 @@ $('viewer').addEventListener('scroll', onScroll, { passive: true });
 $('viewer').addEventListener('touchstart', () => { if (auto.on) stopAuto(); }, { passive: true });
 
 $('btnMic').addEventListener('click', () => {
+  stopAgentTalk();
   // Đang nghe: bấm lần nữa để chốt câu và thực hiện luôn
   if (mic.on) { finishListening(); return; }
   if (state.awaitingNote) { startListening(); return; }
@@ -865,6 +978,15 @@ $('btnMic').addEventListener('click', () => {
 });
 $('btnCancel').addEventListener('click', () => { stopListening(); toast('Đã huỷ'); resumeReading(); });
 $('btnStop').addEventListener('click', () => { stopAll(); toast('Đã dừng'); });
+$('btnCloseAnswer').addEventListener('click', () => { stopAgentTalk(); showAnswer(''); });
+$('optApiKey').value = settings.apiKey;
+$('optApiKey').addEventListener('change', e => { settings.apiKey = e.target.value.trim(); saveSettings(); updateAgentStatus(); });
+$('optModel').value = settings.model;
+$('optModel').addEventListener('change', e => { settings.model = e.target.value; saveSettings(); });
+$('optAgentSpeak').checked = settings.agentSpeak;
+$('optAgentSpeak').addEventListener('change', e => { settings.agentSpeak = e.target.checked; saveSettings(); });
+function updateAgentStatus() { $('agentStatus').textContent = settings.apiKey ? 'Đã bật trợ lý Claude' : 'Chưa có key, trợ lý đang tắt'; }
+updateAgentStatus();
 $('btnKeyboard').addEventListener('click', () => { const f = $('cmdForm'); f.hidden = !f.hidden; if (!f.hidden) $('cmdInput').focus(); });
 $('cmdForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -901,7 +1023,7 @@ $('btnZoomOut').addEventListener('click', () => setZoom(settings.zoom / 1.25));
 $('btnHands').addEventListener('click', () => setHands(!mic.wantOn));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (mic.wantOn) { keepScreenOn(true); if (!mic.on && !tts.on && state.book) startListening(); }
+  if (mic.wantOn) { keepScreenOn(true); if (!mic.on && !busyTalking() && state.book) startListening(); }
 });
 $('optDark').checked = settings.dark;
 $('optDark').addEventListener('change', e => setDark(e.target.checked));

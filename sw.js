@@ -1,8 +1,8 @@
 // Luôn lấy bản mới nhất khi có mạng; mất mạng thì dùng bản đã lưu.
-const CACHE = 'docsach-v9';
+const CACHE = 'docsach-v10';
 const SHELL = [
   './', './index.html', './style.css', './app.js', './commands.js', './db.js', './highlight.js',
-  './manifest.webmanifest', './lib/pdf.min.js', './lib/pdf.worker.min.js',
+  './agent.js', './manifest.webmanifest', './lib/pdf.min.js', './lib/pdf.worker.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', e => {
