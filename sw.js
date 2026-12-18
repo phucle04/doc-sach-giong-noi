@@ -1,5 +1,5 @@
 // Luôn lấy bản mới nhất khi có mạng; mất mạng thì dùng bản đã lưu.
-const CACHE = 'docsach-v8';
+const CACHE = 'docsach-v9';
 const SHELL = [
   './', './index.html', './style.css', './app.js', './commands.js', './db.js', './highlight.js',
   './manifest.webmanifest', './lib/pdf.min.js', './lib/pdf.worker.min.js',

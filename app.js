@@ -22,7 +22,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 // ---------- Cài đặt ----------
-const settings = Object.assign({ continuous: false, dark: false, speakBack: false, zoom: 1 },
+const settings = Object.assign({ dark: false, speakBack: false, zoom: 1, autoSec: 5 },
   JSON.parse(localStorage.getItem('docsach-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('docsach-settings', JSON.stringify(settings));
 document.body.classList.toggle('dark', settings.dark);
@@ -605,11 +605,11 @@ const mic = { rec: null, on: false, wantOn: false, finalText: '', interim: '', m
 
 // Tự chốt: 5 giây sau khi nghe được chữ đầu tiên mà chưa bấm ✓ thì tự làm.
 // Riêng lúc đọc nội dung ghi chú thì không giới hạn (bấm ✓ hoặc ngừng nói để chốt).
-const AUTO_MS = 5000;
 function heard(text) {
   const t = text.trim();
   if (!t) return;
-  if (state.awaitingNote === 'note') { showTranscript('“' + t + '”  · bấm ✓ để chốt'); return; }
+  const AUTO_MS = (settings.autoSec || 0) * 1000;
+  if (state.awaitingNote === 'note' || !AUTO_MS) { showTranscript('“' + t + '”  · bấm ✓ để chốt'); return; }
   if (!mic.firstAt) {
     mic.firstAt = Date.now();
     mic.timer = setInterval(() => {
@@ -892,6 +892,10 @@ $('btnHelp').addEventListener('click', () => { renderHelp(); openSheet('helpPane
 $('btnHelpLib').addEventListener('click', () => { renderHelp(); openSheet('helpPanel'); });
 $('btnCloseHelp').addEventListener('click', closeSheets);
 $('scrim').addEventListener('click', closeSheets);
+function showAutoSec() { $('autoVal').textContent = settings.autoSec ? settings.autoSec + ' giây' : 'Tắt'; }
+showAutoSec();
+$('btnAutoDown').addEventListener('click', () => { settings.autoSec = Math.max(0, (settings.autoSec || 0) - 1); saveSettings(); showAutoSec(); });
+$('btnAutoUp').addEventListener('click', () => { settings.autoSec = Math.min(30, (settings.autoSec || 0) + 1); saveSettings(); showAutoSec(); });
 $('btnZoomIn').addEventListener('click', () => setZoom(settings.zoom * 1.25));
 $('btnZoomOut').addEventListener('click', () => setZoom(settings.zoom / 1.25));
 $('btnHands').addEventListener('click', () => setHands(!mic.wantOn));

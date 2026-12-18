@@ -112,3 +112,5 @@ body.dark .hl { background: rgba(255, 214, 0, .35); mix-blend-mode: normal; }
 .mic.hands.listening { background: #2e9d5b; animation: pulseg 1.6s infinite; }
 .mic.hands:not(.listening):not(.waiting-note) { background: #5c8f71; }
 @keyframes pulseg { 0% { box-shadow: 0 0 0 0 rgba(46,157,91,.5);} 70% { box-shadow: 0 0 0 20px rgba(46,157,91,0);} 100% { box-shadow: 0 0 0 0 rgba(46,157,91,0);} }
+.row .grow { flex: 1; }
+.row .val { min-width: 62px; text-align: center; }
