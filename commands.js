@@ -82,7 +82,7 @@ export function parse(text) {
   if (has(norm, 'danh dau', 'bookmark', 'luu trang')) return { action: 'bookmark' };
 
   // Câu hỏi về nội dung sách: nhờ trợ lý AI (nếu đã bật)
-  if (/^(hoi|tro ly|gemini|ai oi|cho toi hoi|cho minh hoi)( |$)/.test(norm) ||
+  if (/^(hoi|tro ly|tro li|gemini|ai oi|cho toi hoi|cho minh hoi)( |$)/.test(norm) ||
       has(norm, 'tom tat', 'giai thich', 'nghia la gi', 'co nghia', 'noi gi', 'noi ve gi', 'y chinh', 'dich', 'la gi', 'tai sao', 'vi sao', 'nhu the nao', 'the nao', 'phan tich', 'vi du', 'y tac gia', 'muon noi'))
     return { action: 'ask' };
 

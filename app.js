@@ -593,7 +593,7 @@ function wireDictation(d) {
   d.onState(({ state: st }) => {
     mic.on = st === 'listening';
     setMicUI();
-    if (mic.on) showTranscript(state.awaitingNote ? (state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)') : 'Đang nghe… (nói xong bấm mic để chốt)');
+    if (mic.on) showTranscript(state.awaitingNote ? (state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : state.awaitingNote === 'ask' ? 'Nói câu hỏi cho trợ lý… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)') : 'Đang nghe… (nói xong bấm mic để chốt)');
     else {
       // Bấm ✓ mà máy chưa kịp trả câu chốt: dùng phần đã nghe được
       if (mic.manualDone && mic.interim.trim()) { const t = mic.interim.trim(); mic.interim = ''; handleSpeech(t); }
@@ -696,7 +696,7 @@ function startListening() {
   mic.rec = rec; mic.finalText = ''; mic.interim = ''; mic.manualDone = false;
   rec.onstart = () => {
     mic.on = true; setMicUI();
-    if (state.awaitingNote) showTranscript(state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)');
+    if (state.awaitingNote) showTranscript(state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : state.awaitingNote === 'ask' ? 'Nói câu hỏi cho trợ lý… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)');
     else if (mic.wantOn) { if ($('transcript').hidden || /^🎧/.test($('transcript').textContent)) showTranscript('🎧 Đang nghe liên tục, cứ nói lệnh'); }
     else showTranscript('Đang nghe… (nói xong bấm ✓ để chốt)');
   };
@@ -759,6 +759,12 @@ function stopListening() {
 
 function handleSpeech(text) {
   setTimeout(() => showTranscript(mic.wantOn && mic.on ? '🎧 Đang nghe liên tục, cứ nói lệnh' : ''), 1500);
+  if (state.awaitingNote === 'ask') {
+    state.awaitingNote = false; setMicUI();
+    if (/^(huỷ|hủy|thôi|bỏ qua)$/i.test(text.trim())) { showAnswer(''); return; }
+    askAI(text);
+    return;
+  }
   if (state.awaitingNote === 'hl') {
     state.awaitingNote = false; setMicUI();
     if (/^(huỷ|hủy|thôi|bỏ qua)$/i.test(text.trim())) { feedback('Đã huỷ tô đậm'); resumeReading(); return; }
@@ -796,7 +802,17 @@ async function runCommand(cmd, raw) {
       // "Ghi chú ý chính trang này" => nhờ AI tóm tắt rồi ghi
       if (settings.geminiKey && /^(ý chính|y chinh|tóm tắt|nội dung chính|điểm chính)\b/i.test(cmd.text)) { keepReading = false; await askAI(raw); break; }
       await addNote(cmd.text); feedback(`Đã ghi chú trang ${state.current}: ${cmd.text}`); break;
-    case 'ask': keepReading = false; await askAI(raw); break;
+    case 'ask':
+      keepReading = false;
+      // Chỉ gọi "trợ lý", "trợ lý AI", "hỏi"... mà chưa nói câu hỏi: chờ câu tiếp theo
+      if (/^(trợ lý|trợ lí|tro ly|hỏi|hoi|gemini|ai ơi)( (ai|ơi|gemini|à|nhé))*[.!?]*$/i.test(raw.trim())) {
+        if (!settings.geminiKey) { toast('Nhập API key Gemini trong Tuỳ chọn để dùng trợ lý', 3500); break; }
+        state.awaitingNote = 'ask'; setMicUI();
+        showAnswer('Bạn muốn hỏi gì? Cứ nói câu hỏi, ví dụ "tóm tắt trang này".');
+        if (settings.agentSpeak) say('Bạn muốn hỏi gì?');
+        return;
+      }
+      await askAI(raw); break;
     case 'noteAsk':
       state.awaitingNote = 'note'; setMicUI();
       toast('Mời bạn đọc nội dung ghi chú…', 3000);
