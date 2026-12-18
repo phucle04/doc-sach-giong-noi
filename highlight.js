@@ -95,3 +95,41 @@ function mergeRects(ws) {
   }
   return rects.map(r => ({ x: +(r.x - 0.003).toFixed(4), y: +r.y.toFixed(4), w: +(r.w + 0.012).toFixed(4), h: +r.h.toFixed(4) }));
 }
+
+// Chia trang thành các đoạn văn (dựa vào khoảng cách dòng và thụt đầu dòng)
+export async function paragraphs(pdf, pageNum, Util, bookId) {
+  const { words } = await pageWords(pdf, pageNum, Util, bookId + ':' + pageNum);
+  if (!words.length) return [];
+  // gom từ thành dòng
+  const lines = [];
+  for (const w of words) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.y - w.y) < w.h * 0.5) { last.words.push(w); last.x1 = Math.max(last.x1, w.x + w.w); }
+    else lines.push({ y: w.y, h: w.h, x0: w.x, x1: w.x + w.w, words: [w] });
+  }
+  lines.sort((a, b) => a.y - b.y || a.x0 - b.x0);
+  const gaps = [];
+  for (let i = 1; i < lines.length; i++) gaps.push(lines[i].y - lines[i - 1].y);
+  const sorted = [...gaps].filter(g => g > 0).sort((a, b) => a - b);
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  const minX = Math.min(...lines.map(l => l.x0));
+  const maxX = Math.max(...lines.map(l => l.x1));
+  const paras = [];
+  let cur = null;
+  lines.forEach((l, i) => {
+    const gap = i ? l.y - lines[i - 1].y : Infinity;
+    const indent = l.x0 - minX > 0.015;
+    const newPara = !cur || gap > median * 1.35 || gap < 0 || indent;
+    if (newPara) { cur = { lines: [] }; paras.push(cur); }
+    cur.lines.push(l);
+  });
+  // Bỏ tiêu đề (1 dòng, chữ to hơn hẳn) để "đoạn thứ 1" là đoạn văn đầu tiên
+  const hs = words.map(w => w.h).sort((a, b) => a - b);
+  const medH = hs[Math.floor(hs.length / 2)];
+  const body = paras.filter(p => !(p.lines.length === 1 && p.lines[0].h > medH * 1.25));
+  void maxX;
+  return body.map(p => {
+    const ws = p.lines.flatMap(l => l.words);
+    return { text: ws.map(w => w.raw).join(' '), rects: mergeRects(ws) };
+  });
+}

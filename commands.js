@@ -10,7 +10,7 @@ export function fold(text) {
   return { orig, norm };
 }
 
-const DIGIT = { khong: 0, mot: 1, mots: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9 };
+const DIGIT = { khong: 0, nhat: 1, mot: 1, mots: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9 };
 // "hai trăm ba mươi lăm" -> 235, "12" -> 12
 export function parseNumber(str) {
   const d = str.match(/\d+/);
@@ -56,6 +56,17 @@ export function parse(text) {
   const HL_KEYS = ['to dam', 'to mau', 'to vang', 'highlight', 'danh dau doan', 'danh dau cau', 'gach chan', 'boi den', 'boi vang'];
   if (has(norm, 'bo to dam', 'xoa to dam', 'huy to dam', 'bo to mau', 'xoa to mau', 'bo highlight', 'xoa highlight')) return { action: 'unhighlight' };
   if (!/^(ghi chu|ghi lai|ghi nho|note)( |$)/.test(norm) && HL_KEYS.some(k => has(lead0(norm), k))) {
+    // "tô đậm đoạn thứ 2 (trong trang)", "tô đậm đoạn đầu", "tô đậm đoạn cuối"
+    const pm = norm.match(/(?:to dam|to mau|to vang|highlight|boi den|boi vang|gach chan|danh dau) (?:doan|khoan|paragraph) (thu |so )?(.+?)( (trong|cua|o) trang( nay)?)?$/);
+    if (pm) {
+      const rest = pm[2].trim();
+      if (/^(dau|dau tien|thu nhat|nhat)$/.test(rest)) return { action: 'highlightPara', n: 1 };
+      if (/^(cuoi|cuoi cung)$/.test(rest)) return { action: 'highlightPara', n: -1 };
+      if (pm[1] || /^[\d]+$|^(mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)( |$)/.test(rest)) {
+        const n = /^nhat$/.test(rest) ? 1 : parseNumber(rest);
+        if (n != null && rest.split(' ').length <= 3) return { action: 'highlightPara', n };
+      }
+    }
     const body = after(orig, raw, HL_KEYS) || '';
     return { action: 'highlight', text: body.replace(/^(cho tôi|cho toi|giúp tôi|giup toi)\s+/i, '').trim() };
   }
@@ -124,7 +135,8 @@ export const HELP = [
   ['Tự động cuộn', 'cuộn chậm liên tục; "nhanh hơn", "chậm hơn", "dừng"'],
   ['Ghi chú + nội dung', 'VD: "Ghi chú ý chính chương này là kiên nhẫn"'],
   ['Ghi chú', 'nói riêng chữ này, app sẽ chờ bạn đọc nội dung'],
-  ['Tô đậm + đoạn văn', 'VD: "Tô đậm người đọc kiên nhẫn sẽ hiểu", app tìm đoạn đó trên trang và tô màu'],
+  ['Tô đậm đoạn + nội dung', 'VD: "Tô đậm đoạn người đọc kiên nhẫn sẽ hiểu", app tìm đoạn đó trên trang và tô màu'],
+  ['Tô đậm đoạn thứ 2 trong trang', 'tô cả đoạn văn theo thứ tự trên trang; "đoạn đầu", "đoạn cuối"'],
   ['Bỏ tô đậm', 'xoá đoạn vừa tô'],
   ['Đánh dấu trang', 'lưu trang hiện tại vào ghi chú'],
   ['Xem ghi chú / đọc ghi chú', 'mở danh sách hoặc nghe lại ghi chú trang này'],

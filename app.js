@@ -1,6 +1,6 @@
 import { db, uid } from './db.js';
 import { parse, HELP } from './commands.js';
-import { findPhrase } from './highlight.js';
+import { findPhrase, paragraphs } from './highlight.js';
 
 // Thư viện hiển thị PDF: dùng bản đi kèm app (chạy offline), nếu không có thì tải từ CDN.
 const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
@@ -443,6 +443,21 @@ async function highlightPhrase(phrase) {
   if (!$('notesPanel').hidden) renderNotes();
   feedback(`Đã tô: “${best.text.length > 60 ? best.text.slice(0, 60) + '…' : best.text}”`);
 }
+async function highlightParagraph(n) {
+  if (!state.pdf) return;
+  const page = state.current;
+  const paras = await paragraphs(state.pdf, page, pdfjsLib.Util, state.book.id);
+  if (!paras.length) { feedback('Trang này là ảnh scan, không có chữ để tô'); return; }
+  const idx = n === -1 ? paras.length - 1 : n - 1;
+  if (idx < 0 || idx >= paras.length) { feedback(`Trang ${page} chỉ có ${paras.length} đoạn`); return; }
+  const p = paras[idx];
+  const note = { id: uid(), bookId: state.book.id, page, text: p.text, type: 'highlight', rects: p.rects, created: Date.now() };
+  await db.putNote(note);
+  state.notes.push(note);
+  updateNoteBadge(); refreshBookmarks();
+  if (!$('notesPanel').hidden) renderNotes();
+  feedback(`Đã tô đoạn ${idx + 1}/${paras.length} trang ${page}`);
+}
 async function removeLastHighlight() {
   const last = state.notes.filter(n => n.type === 'highlight').sort((a, b) => b.created - a.created)[0];
   if (!last) { feedback('Chưa có đoạn nào được tô'); return; }
@@ -694,6 +709,7 @@ async function runCommand(cmd, raw) {
       if (settings.speakBack) say('Mời bạn đọc nội dung ghi chú');
       return; // onend sẽ mở lại mic
     case 'highlight': await highlightPhrase(cmd.text); break;
+    case 'highlightPara': await highlightParagraph(cmd.n); break;
     case 'unhighlight': await removeLastHighlight(); break;
     case 'bookmark': await addNote(`Đánh dấu trang ${state.current}`, 'bookmark'); feedback(`Đã đánh dấu trang ${state.current}`); break;
     case 'deleteLastNote': {
