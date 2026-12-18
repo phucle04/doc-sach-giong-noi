@@ -1,7 +1,7 @@
 import { db, uid } from './db.js';
 import { parse, HELP } from './commands.js';
 import { findPhrase, paragraphs } from './highlight.js';
-// Trợ lý Claude được nạp khi cần (chỉ khi bạn đã nhập API key)
+// Trợ lý Gemini được nạp khi cần (chỉ khi bạn đã nhập API key)
 let agentMod = null;
 const loadAgent = async () => (agentMod ||= await import('./agent.js'));
 
@@ -25,8 +25,11 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 // ---------- Cài đặt ----------
-const settings = Object.assign({ dark: false, speakBack: false, zoom: 1, autoSec: 5, apiKey: '', model: 'claude-opus-5-5', agentSpeak: true },
+const settings = Object.assign({ dark: false, speakBack: false, zoom: 1, autoSec: 5, geminiKey: '', model: 'gemini-3.8-flash', agentSpeak: true },
   JSON.parse(localStorage.getItem('docsach-settings') || '{}'));
+// Bỏ cấu hình Claude cũ
+delete settings.apiKey;
+if (!/^gemini|^gemma/.test(settings.model)) settings.model = 'gemini-3.8-flash';
 const saveSettings = () => localStorage.setItem('docsach-settings', JSON.stringify(settings));
 document.body.classList.toggle('dark', settings.dark);
 
@@ -454,9 +457,9 @@ async function highlightPhrase(phrase, opts = {}) {
     if (r.score > 0 && (!best || r.score > best.score + 0.03)) best = { ...r, page: p };
   }
   if (noText) { feedback('Trang này là ảnh scan, không có chữ để tô'); return; }
-  if (!best || best.score < (settings.apiKey && !opts.noAgent ? 0.7 : 0.6)) {
-    // Không thấy nguyên văn: nhờ Claude hiểu ý (VD "tô câu nói về thói quen")
-    if (settings.apiKey && !opts.noAgent) return askClaude('tô đậm ' + phrase);
+  if (!best || best.score < (settings.geminiKey && !opts.noAgent ? 0.7 : 0.6)) {
+    // Không thấy nguyên văn: nhờ AI hiểu ý (VD "tô câu nói về thói quen")
+    if (settings.geminiKey && !opts.noAgent) return askAI('tô đậm ' + phrase);
     feedback(`Không tìm thấy “${phrase}” trên trang này`); return;
   }
   const n = { id: uid(), bookId: state.book.id, page: best.page, text: best.text, type: 'highlight', rects: best.rects, created: Date.now() };
@@ -790,10 +793,10 @@ async function runCommand(cmd, raw) {
       scrollToPage(p); flashPage(p); feedback(`Đến trang ${p}`); keepReading = 'restart'; break;
     }
     case 'note':
-      // "Ghi chú ý chính trang này" => nhờ Claude tóm tắt rồi ghi
-      if (settings.apiKey && /^(ý chính|y chinh|tóm tắt|nội dung chính|điểm chính)\b/i.test(cmd.text)) { keepReading = false; await askClaude(raw); break; }
+      // "Ghi chú ý chính trang này" => nhờ AI tóm tắt rồi ghi
+      if (settings.geminiKey && /^(ý chính|y chinh|tóm tắt|nội dung chính|điểm chính)\b/i.test(cmd.text)) { keepReading = false; await askAI(raw); break; }
       await addNote(cmd.text); feedback(`Đã ghi chú trang ${state.current}: ${cmd.text}`); break;
-    case 'ask': keepReading = false; await askClaude(raw); break;
+    case 'ask': keepReading = false; await askAI(raw); break;
     case 'noteAsk':
       state.awaitingNote = 'note'; setMicUI();
       toast('Mời bạn đọc nội dung ghi chú…', 3000);
@@ -842,7 +845,7 @@ async function runCommand(cmd, raw) {
     case 'close': closeSheets(); break;
     case 'help': renderHelp(); openSheet('helpPanel'); break;
     default:
-      if (settings.apiKey) { keepReading = false; await askClaude(raw); break; }
+      if (settings.geminiKey) { keepReading = false; await askAI(raw); break; }
       toast(`Chưa hiểu lệnh: “${raw}”. Nói "trợ giúp" để xem các lệnh.`, 3500);
   }
   if (wasReading && keepReading) {
@@ -851,7 +854,7 @@ async function runCommand(cmd, raw) {
   } else if (wasReading) tts.paused = false;
 }
 
-// ================= TRỢ LÝ CLAUDE =================
+// ================= TRỢ LÝ AI (GEMINI) =================
 function showAnswer(text, loading = false) {
   const box = $('answer');
   if (!text) { box.hidden = true; return; }
@@ -876,12 +879,12 @@ function agentSay(text) {
 }
 function stopAgentTalk() { if (ai.talking) { ai.talking = false; speechSynthesis.cancel(); } }
 
-async function askClaude(utterance) {
+async function askAI(utterance) {
   if (!state.pdf) return;
-  if (!settings.apiKey) { toast('Nhập API key Claude trong Tuỳ chọn để dùng trợ lý', 3500); return; }
+  if (!settings.geminiKey) { toast('Nhập API key Gemini trong Tuỳ chọn để dùng trợ lý', 3500); return; }
   stopAgentTalk();
   ai.busy = true;
-  showAnswer('Claude đang suy nghĩ…', true);
+  showAnswer('Gemini đang suy nghĩ…', true);
   try {
     const { askAgent } = await loadAgent();
     const nums = [state.current, state.current + 1].filter(n => n <= state.pageCount);
@@ -892,7 +895,7 @@ async function askClaude(utterance) {
     }
     const notes = state.notes.filter(n => n.type !== 'highlight' || Math.abs(n.page - state.current) <= 1).slice(-30);
     const out = await askAgent({
-      apiKey: settings.apiKey, model: settings.model, utterance,
+      apiKey: settings.geminiKey, model: settings.model, utterance,
       book: state.book.name, page: state.current, pageCount: state.pageCount, pages, notes,
     });
     ai.busy = false;
@@ -903,7 +906,7 @@ async function askClaude(utterance) {
   } catch (err) {
     console.warn(err);
     ai.busy = false;
-    const { describeError } = await loadAgent().catch(() => ({ describeError: () => 'Có lỗi khi hỏi Claude.' }));
+    const { describeError } = await loadAgent().catch(() => ({ describeError: () => 'Có lỗi khi hỏi Gemini.' }));
     showAnswer(describeError(err));
   } finally {
     ai.busy = false;
@@ -979,13 +982,14 @@ $('btnMic').addEventListener('click', () => {
 $('btnCancel').addEventListener('click', () => { stopListening(); toast('Đã huỷ'); resumeReading(); });
 $('btnStop').addEventListener('click', () => { stopAll(); toast('Đã dừng'); });
 $('btnCloseAnswer').addEventListener('click', () => { stopAgentTalk(); showAnswer(''); });
-$('optApiKey').value = settings.apiKey;
-$('optApiKey').addEventListener('change', e => { settings.apiKey = e.target.value.trim(); saveSettings(); updateAgentStatus(); });
+$('optApiKey').value = settings.geminiKey;
+$('optApiKey').addEventListener('change', e => { settings.geminiKey = e.target.value.trim(); saveSettings(); updateAgentStatus(); });
+saveSettings();
 $('optModel').value = settings.model;
 $('optModel').addEventListener('change', e => { settings.model = e.target.value; saveSettings(); });
 $('optAgentSpeak').checked = settings.agentSpeak;
 $('optAgentSpeak').addEventListener('change', e => { settings.agentSpeak = e.target.checked; saveSettings(); });
-function updateAgentStatus() { $('agentStatus').textContent = settings.apiKey ? 'Đã bật trợ lý Claude' : 'Chưa có key, trợ lý đang tắt'; }
+function updateAgentStatus() { $('agentStatus').textContent = settings.geminiKey ? 'Đã bật trợ lý Gemini' : 'Chưa có key, trợ lý đang tắt'; }
 updateAgentStatus();
 $('btnKeyboard').addEventListener('click', () => { const f = $('cmdForm'); f.hidden = !f.hidden; if (!f.hidden) $('cmdInput').focus(); });
 $('cmdForm').addEventListener('submit', e => {

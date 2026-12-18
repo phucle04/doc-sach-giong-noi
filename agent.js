@@ -1,11 +1,13 @@
-// Trợ lý Claude: hiểu câu nói tự do kèm nội dung trang đang đọc,
+// Trợ lý AI (Google Gemini, gói miễn phí): hiểu câu nói tự do kèm nội dung trang đang đọc,
 // trả lời bằng tiếng Việt và/hoặc trả về các thao tác để app thực hiện.
-import Anthropic from './lib/anthropic-sdk.js';
+// Gọi thẳng REST API của Gemini từ trình duyệt bằng key của chính người dùng (chỉ lưu trên máy họ).
 
 export const MODELS = {
-  'claude-opus-5-5': 'Opus 5.5 (thông minh nhất)',
-  'claude-haiku-5-5': 'Haiku 5.5 (nhanh, rẻ)',
+  'gemini-3.8-flash': 'Gemini 3.8 Flash (mặc định)',
+  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite (nhanh, nhiều lượt free hơn)',
+  'gemini-flash-latest': 'Gemini Flash mới nhất (tự cập nhật)',
 };
+export const DEFAULT_MODEL = 'gemini-3.8-flash';
 
 const SYSTEM = `Bạn là trợ lý đọc sách tích hợp trong một ứng dụng đọc PDF trên điện thoại, người dùng điều khiển bằng giọng nói tiếng Việt.
 Mỗi lượt bạn nhận: câu người dùng vừa nói (đã chuyển giọng nói thành chữ, có thể sai chính tả hoặc thiếu dấu), tên sách, số trang hiện tại, chữ của trang đang đọc và trang kế tiếp (đã chia đoạn, đánh số), các ghi chú đã có.
@@ -45,24 +47,23 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-let client = null, clientKey = '';
-function getClient(apiKey) {
-  if (!client || clientKey !== apiKey) {
-    // Key do chính người dùng dán vào và chỉ lưu trên máy của họ.
-    client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1 });
-    clientKey = apiKey;
-  }
-  return client;
-}
-
 const history = []; // vài lượt hỏi đáp gần nhất để giữ ngữ cảnh hội thoại
-
 export function resetHistory() { history.length = 0; }
 
 function pageBlock(num, paras) {
   if (!paras) return '';
   if (!paras.length) return `<trang so="${num}">(trang không có chữ, có thể là ảnh scan)</trang>`;
   return `<trang so="${num}">\n` + paras.map((p, i) => `[Đoạn ${i + 1}] ${p}`).join('\n') + '\n</trang>';
+}
+
+class AgentError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+function parseJson(text) {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  return null;
 }
 
 export async function askAgent({ apiKey, model, utterance, book, page, pageCount, pages, notes }) {
@@ -74,43 +75,51 @@ export async function askAgent({ apiKey, model, utterance, book, page, pageCount
     `\nNgười dùng nói: "${utterance}"`,
   ].join('\n\n');
 
-  const messages = [...history, { role: 'user', content: ctx }];
-  const params = {
-    model,
-    max_tokens: 4000,
-    system: SYSTEM,
-    messages,
-    output_config: { format: { type: 'json_schema', schema: SCHEMA }, effort: 'low' },
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: [...history, { role: 'user', parts: [{ text: ctx }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: SCHEMA,
+      maxOutputTokens: 4000,
+    },
   };
-  const c = getClient(apiKey);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   let res;
-  if (model === 'claude-opus-5-5') {
-    // Nếu bị bộ lọc an toàn từ chối, máy chủ tự chuyển sang model dự phòng
-    res = await c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
-  } else {
-    res = await c.messages.create(params);
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body),
+    });
+  } catch { throw new AgentError('network', 0); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AgentError(data?.error?.message || res.statusText, res.status);
+
+  const cand = data.candidates?.[0];
+  if (!cand) return { reply: 'Gemini không trả lời yêu cầu này.', actions: [] };
+  if (cand.finishReason === 'SAFETY' || cand.finishReason === 'PROHIBITED_CONTENT') return { reply: 'Xin lỗi, mình không trả lời được yêu cầu này.', actions: [] };
+  const text = (cand.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+  const out = parseJson(text);
+  if (!out || typeof out.reply !== 'string' || !Array.isArray(out.actions)) {
+    if (cand.finishReason === 'MAX_TOKENS') return { reply: 'Câu trả lời quá dài, bạn hỏi ngắn hơn nhé.', actions: [] };
+    return { reply: 'Mình chưa hiểu, bạn nói lại nhé.', actions: [] };
   }
-  if (res.stop_reason === 'refusal') return { reply: 'Xin lỗi, mình không trả lời được yêu cầu này.', actions: [] };
-  if (res.stop_reason === 'max_tokens') return { reply: 'Câu trả lời quá dài, bạn hỏi ngắn hơn nhé.', actions: [] };
-  const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
-  let out;
-  try { out = JSON.parse(text); } catch { return { reply: 'Mình chưa hiểu, bạn nói lại nhé.', actions: [] }; }
-  if (typeof out.reply !== 'string' || !Array.isArray(out.actions)) return { reply: 'Mình chưa hiểu, bạn nói lại nhé.', actions: [] };
 
   // Lưu ngữ cảnh gọn (không lưu lại toàn bộ chữ trang để tiết kiệm)
-  history.push({ role: 'user', content: `(Trang ${page}) Người dùng nói: "${utterance}"` });
-  history.push({ role: 'assistant', content: JSON.stringify(out) });
+  history.push({ role: 'user', parts: [{ text: `(Trang ${page}) Người dùng nói: "${utterance}"` }] });
+  history.push({ role: 'model', parts: [{ text: JSON.stringify(out) }] });
   while (history.length > 8) history.splice(0, 2);
-  // Lượt đầu của lịch sử phải là user; ngữ cảnh trang luôn nằm ở lượt cuối
   return out;
 }
 
 export function describeError(err) {
-  if (err instanceof Anthropic.AuthenticationError) return 'API key không đúng, bạn kiểm tra lại trong Tuỳ chọn nhé.';
-  if (err instanceof Anthropic.PermissionDeniedError) return 'API key này chưa có quyền dùng model đã chọn.';
-  if (err instanceof Anthropic.RateLimitError) return 'Đang gửi quá nhiều, đợi một chút rồi thử lại.';
-  if (err instanceof Anthropic.BadRequestError) return 'Yêu cầu bị từ chối: ' + (err.message || '').slice(0, 120);
-  if (err instanceof Anthropic.APIConnectionError) return 'Không kết nối được tới Claude, kiểm tra mạng nhé.';
-  if (err instanceof Anthropic.APIError) return 'Claude đang lỗi (' + (err.status || '?') + '), thử lại sau.';
-  return 'Có lỗi khi hỏi Claude.';
+  const s = err?.status, m = String(err?.message || '');
+  if (s === 0) return 'Không kết nối được tới Gemini, kiểm tra mạng nhé.';
+  if (/API key not valid|API_KEY_INVALID/i.test(m) || s === 401) return 'API key Gemini không đúng, bạn kiểm tra lại trong Tuỳ chọn nhé.';
+  if (s === 403) return 'Key này chưa được phép dùng Gemini API (bật API trong Google AI Studio).';
+  if (s === 404) return 'Không tìm thấy model này, bạn chọn model khác trong Tuỳ chọn.';
+  if (s === 429) return 'Hết lượt miễn phí tạm thời (giới hạn theo phút hoặc theo ngày). Đợi một lúc rồi thử lại, hoặc chọn Flash-Lite.';
+  if (s >= 500) return 'Gemini đang quá tải, thử lại sau ít phút.';
+  return 'Gemini báo lỗi: ' + m.slice(0, 140);
 }

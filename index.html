@@ -48,7 +48,7 @@
     <div id="viewer" class="viewer"><div id="pages" class="pages"></div></div>
 
     <div id="answer" class="answer" hidden>
-      <div class="answer-head"><b>Claude</b><button id="btnCloseAnswer" class="icon-btn" aria-label="Đóng">✕</button></div>
+      <div class="answer-head"><b>Gemini</b><button id="btnCloseAnswer" class="icon-btn" aria-label="Đóng">✕</button></div>
       <div id="answerText" class="answer-text"></div>
     </div>
     <div id="transcript" class="transcript" hidden></div>
@@ -99,13 +99,13 @@
       <button id="btnZoomOut" class="text-btn">−</button><span id="zoomVal">100%</span><button id="btnZoomIn" class="text-btn">＋</button>
     </div>
     <div class="agent-box">
-      <div class="agent-title">Trợ lý Claude <span id="agentStatus" class="muted small"></span></div>
-      <input id="optApiKey" type="password" placeholder="Dán API key (sk-ant-…)" autocomplete="off" spellcheck="false">
+      <div class="agent-title">Trợ lý AI (Gemini) <span id="agentStatus" class="muted small"></span></div>
+      <input id="optApiKey" type="password" placeholder="Dán API key Gemini (AIza…)" autocomplete="off" spellcheck="false">
       <div class="row"><span class="grow">Model</span>
-        <select id="optModel"><option value="claude-opus-5-5">Opus 5.5 (thông minh nhất)</option><option value="claude-haiku-5-5">Haiku 5.5 (nhanh, rẻ)</option></select>
+        <select id="optModel"><option value="gemini-3.8-flash">Gemini 3.8 Flash</option><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (nhanh)</option><option value="gemini-flash-latest">Flash mới nhất</option></select>
       </div>
-      <label class="row"><input type="checkbox" id="optAgentSpeak"> Đọc to câu trả lời của Claude</label>
-      <p class="muted small">Key chỉ lưu trên điện thoại này. Câu nói và chữ của trang đang đọc được gửi tới Claude khi app cần hiểu ý bạn. Lấy key tại console.anthropic.com.</p>
+      <label class="row"><input type="checkbox" id="optAgentSpeak"> Đọc to câu trả lời</label>
+      <p class="muted small">Key chỉ lưu trên điện thoại này. Câu nói và chữ của trang đang đọc được gửi tới Google Gemini khi app cần hiểu ý bạn. Lấy key miễn phí tại aistudio.google.com/apikey.</p>
     </div>
     <button id="btnHelp" class="text-btn wide">Xem các câu lệnh giọng nói</button>
   </div>

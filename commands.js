@@ -81,8 +81,8 @@ export function parse(text) {
   }
   if (has(norm, 'danh dau', 'bookmark', 'luu trang')) return { action: 'bookmark' };
 
-  // Câu hỏi về nội dung sách: nhờ trợ lý Claude (nếu đã bật)
-  if (/^(hoi|tro ly|claude|cho toi hoi|cho minh hoi)( |$)/.test(norm) ||
+  // Câu hỏi về nội dung sách: nhờ trợ lý AI (nếu đã bật)
+  if (/^(hoi|tro ly|gemini|ai oi|cho toi hoi|cho minh hoi)( |$)/.test(norm) ||
       has(norm, 'tom tat', 'giai thich', 'nghia la gi', 'co nghia', 'noi gi', 'noi ve gi', 'y chinh', 'dich', 'la gi', 'tai sao', 'vi sao', 'nhu the nao', 'the nao', 'phan tich', 'vi du', 'y tac gia', 'muon noi'))
     return { action: 'ask' };
 
@@ -153,7 +153,7 @@ export const HELP = [
   ['Phóng to / thu nhỏ', 'đổi cỡ trang; "vừa màn hình" để về mặc định'],
   ['Chế độ tối / chế độ sáng', 'đổi màu nền'],
   ['Đang ở trang mấy', 'hỏi trang hiện tại'],
-  ['Hỏi Claude', 'cần API key: "tóm tắt trang này", "đoạn 2 nói gì", "giải thích từ …", "tô câu nói về thói quen"'],
+  ['Hỏi trợ lý AI', 'cần API key Gemini: "tóm tắt trang này", "đoạn 2 nói gì", "giải thích từ …", "tô câu nói về thói quen"'],
   ['Tắt nghe', 'tắt chế độ nghe liên tục (bật bằng nút 🎧)'],
   ['Thư viện', 'quay về danh sách sách'],
 ];
