@@ -44,12 +44,21 @@ function after(orig, norm, keys) {
   return null;
 }
 
+const lead0 = norm => norm.split(' ').slice(0, 5).join(' ');
 const NOTE_KEYS = ['ghi chu lai', 'ghi chu', 'ghi lai', 'ghi nho', 'note lai', 'note', 'nhat ky', 'luu y'];
 
 export function parse(text) {
   const { orig, norm: raw } = fold(text.trim());
   const norm = raw.replace(/[.,!?;:"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!norm) return { action: 'none' };
+
+  // Tô đậm (highlight) một đoạn trên trang
+  const HL_KEYS = ['to dam', 'to mau', 'to vang', 'highlight', 'danh dau doan', 'danh dau cau', 'gach chan', 'boi den', 'boi vang'];
+  if (has(norm, 'bo to dam', 'xoa to dam', 'huy to dam', 'bo to mau', 'xoa to mau', 'bo highlight', 'xoa highlight')) return { action: 'unhighlight' };
+  if (!/^(ghi chu|ghi lai|ghi nho|note)( |$)/.test(norm) && HL_KEYS.some(k => has(lead0(norm), k))) {
+    const body = after(orig, raw, HL_KEYS) || '';
+    return { action: 'highlight', text: body.replace(/^(cho tôi|cho toi|giúp tôi|giup toi)\s+/i, '').trim() };
+  }
 
   // Ghi chú phải xét trước vì nội dung ghi chú có thể chứa từ "trang", "xuống"...
   const lead = norm.split(' ').slice(0, 4).join(' ');
@@ -115,6 +124,8 @@ export const HELP = [
   ['Tự động cuộn', 'cuộn chậm liên tục; "nhanh hơn", "chậm hơn", "dừng"'],
   ['Ghi chú + nội dung', 'VD: "Ghi chú ý chính chương này là kiên nhẫn"'],
   ['Ghi chú', 'nói riêng chữ này, app sẽ chờ bạn đọc nội dung'],
+  ['Tô đậm + đoạn văn', 'VD: "Tô đậm người đọc kiên nhẫn sẽ hiểu", app tìm đoạn đó trên trang và tô màu'],
+  ['Bỏ tô đậm', 'xoá đoạn vừa tô'],
   ['Đánh dấu trang', 'lưu trang hiện tại vào ghi chú'],
   ['Xem ghi chú / đọc ghi chú', 'mở danh sách hoặc nghe lại ghi chú trang này'],
   ['Xoá ghi chú', 'xoá ghi chú vừa tạo'],

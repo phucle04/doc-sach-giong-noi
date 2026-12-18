@@ -1,5 +1,6 @@
 import { db, uid } from './db.js';
 import { parse, HELP } from './commands.js';
+import { findPhrase } from './highlight.js';
 
 // Thư viện hiển thị PDF: dùng bản đi kèm app (chạy offline), nếu không có thì tải từ CDN.
 const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
@@ -406,11 +407,49 @@ function updateNoteBadge() {
   b.textContent = state.notes.length;
 }
 function refreshBookmarks() {
-  state.pageEls.forEach(d => d.querySelector('.mark')?.remove());
-  for (const n of state.notes) if (n.type === 'bookmark') {
+  state.pageEls.forEach(d => d.querySelectorAll('.mark, .hl').forEach(x => x.remove()));
+  for (const n of state.notes) {
     const d = state.pageEls[n.page - 1];
-    if (d && !d.querySelector('.mark')) d.append(el('span', 'mark'));
+    if (!d) continue;
+    if (n.type === 'bookmark' && !d.querySelector('.mark')) d.append(el('span', 'mark'));
+    if (n.type === 'highlight') for (const r of n.rects || []) {
+      const h = el('div', 'hl');
+      h.dataset.id = n.id;
+      Object.assign(h.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+      d.append(h);
+    }
   }
+}
+
+// "Tô đậm <đoạn>": tìm đoạn trên trang đang đọc (và trang kế bên) rồi tô màu
+async function highlightPhrase(phrase) {
+  if (!state.pdf) return;
+  phrase = phrase.replace(/^(đoạn|câu|dòng|chữ|cụm|từ)\s+/i, '').trim();
+  if (!phrase) { feedback('Bạn nói "tô đậm" kèm đoạn muốn tô nhé'); return; }
+  const cands = [state.current, state.current + 1, state.current - 1].filter(p => p >= 1 && p <= state.pageCount);
+  let best = null, noText = true;
+  for (const p of cands) {
+    const r = await findPhrase(state.pdf, p, phrase, pdfjsLib.Util, state.book.id);
+    if (!r || r.noText) continue;
+    noText = false;
+    if (r.score && (!best || r.score > best.score + 0.05)) best = { ...r, page: p };
+  }
+  if (noText) { feedback('Trang này là ảnh scan, không có chữ để tô'); return; }
+  if (!best || best.score < 0.45) { feedback(`Không tìm thấy “${phrase}” trên trang này`); return; }
+  const n = { id: uid(), bookId: state.book.id, page: best.page, text: best.text, type: 'highlight', rects: best.rects, created: Date.now() };
+  await db.putNote(n);
+  state.notes.push(n);
+  updateNoteBadge(); refreshBookmarks();
+  if (!$('notesPanel').hidden) renderNotes();
+  feedback(`Đã tô: “${best.text.length > 60 ? best.text.slice(0, 60) + '…' : best.text}”`);
+}
+async function removeLastHighlight() {
+  const last = state.notes.filter(n => n.type === 'highlight').sort((a, b) => b.created - a.created)[0];
+  if (!last) { feedback('Chưa có đoạn nào được tô'); return; }
+  await db.deleteNote(last.id);
+  state.notes = state.notes.filter(n => n.id !== last.id);
+  updateNoteBadge(); refreshBookmarks(); if (!$('notesPanel').hidden) renderNotes();
+  feedback('Đã bỏ tô đoạn vừa rồi');
 }
 function fmtTime(t) {
   return new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
@@ -427,7 +466,7 @@ function renderNotes() {
     g.addEventListener('click', () => { closeSheets(); scrollToPage(page); flashPage(page); });
     list.append(g);
     for (const n of notes) {
-      const li = el('li', 'note' + (n.type === 'bookmark' ? ' bm' : ''));
+      const li = el('li', 'note' + (n.type === 'bookmark' ? ' bm' : n.type === 'highlight' ? ' hlnote' : ''));
       const body = el('div'); body.style.flex = '1';
       const txt = el('div', 'txt', n.text);
       body.append(txt, el('div', 'time', fmtTime(n.created)));
@@ -458,7 +497,7 @@ function notesMarkdown() {
   let last = 0;
   for (const n of sorted) {
     if (n.page !== last) { lines.push('', `## Trang ${n.page}`); last = n.page; }
-    lines.push(`- ${n.type === 'bookmark' ? '🔖 ' : ''}${n.text}`);
+    lines.push(n.type === 'highlight' ? `- 🖍 > ${n.text}` : `- ${n.type === 'bookmark' ? '🔖 ' : ''}${n.text}`);
   }
   return lines.join('\n').trim() + '\n';
 }
@@ -629,6 +668,8 @@ async function runCommand(cmd, raw) {
       toast('Mời bạn đọc nội dung ghi chú…', 3000);
       if (settings.speakBack) say('Mời bạn đọc nội dung ghi chú');
       return; // onend sẽ mở lại mic
+    case 'highlight': await highlightPhrase(cmd.text); break;
+    case 'unhighlight': await removeLastHighlight(); break;
     case 'bookmark': await addNote(`Đánh dấu trang ${state.current}`, 'bookmark'); feedback(`Đã đánh dấu trang ${state.current}`); break;
     case 'deleteLastNote': {
       const last = [...state.notes].sort((a, b) => b.created - a.created)[0];
@@ -762,7 +803,7 @@ if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) {
 }
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 renderLibrary();
 

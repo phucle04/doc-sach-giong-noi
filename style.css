@@ -99,3 +99,8 @@ body.dark .cmd-form button, body.dark .note-form button, body.dark .mic:not(.lis
 .loading { padding: 40px; text-align: center; color: var(--muted); }
 .book .del.armed { color: #fff; background: #d64545; border-radius: 8px; font-size: 13px; }
 .edit-area { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
+.hl { position: absolute; background: rgba(255, 214, 0, .42); mix-blend-mode: multiply; border-radius: 2px; pointer-events: none; }
+body.dark .hl { background: rgba(255, 214, 0, .35); mix-blend-mode: normal; }
+.note.hlnote { border-left: 4px solid #f5c400; }
+.note.hlnote .txt { font-style: italic; }
+.note.hlnote .txt::before { content: "🖍 "; font-style: normal; }
