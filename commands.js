@@ -88,6 +88,7 @@ export function parse(text) {
 
   if (has(norm, 'doc to', 'doc trang nay', 'doc trang', 'doc sach', 'doc cho toi', 'doc tiep', 'doc di', 'doc giup')) return { action: 'readAloud' };
 
+  if (has(norm, 'tat nghe', 'tat mic', 'thoi nghe', 'ngung nghe', 'dung nghe', 'tat micro', 'tat nghe lien tuc')) return { action: 'handsOff' };
   if (has(norm, 'dung', 'ngung', 'thoi', 'tat', 'stop', 'im', 'dung lai', 'tam dung')) return { action: 'stop' };
 
   if (has(norm, 'tu dong cuon', 'tu cuon', 'tu dong luot', 'tu luot', 'cuon tu dong', 'luot tu dong', 'cuon cham', 'luot cham')) return { action: 'autoScroll' };
@@ -145,5 +146,6 @@ export const HELP = [
   ['Phóng to / thu nhỏ', 'đổi cỡ trang; "vừa màn hình" để về mặc định'],
   ['Chế độ tối / chế độ sáng', 'đổi màu nền'],
   ['Đang ở trang mấy', 'hỏi trang hiện tại'],
+  ['Tắt nghe', 'tắt chế độ nghe liên tục (bật bằng nút 🎧)'],
   ['Thư viện', 'quay về danh sách sách'],
 ];

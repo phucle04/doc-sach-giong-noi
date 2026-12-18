@@ -108,3 +108,7 @@ body.dark .hl { background: rgba(255, 214, 0, .35); mix-blend-mode: normal; }
 .mic.active .ic-ok { display: block; }
 .mic.active .ic-mic { display: none; }
 .side-btn.cancel { background: #fff; color: #d64545; font-size: 20px; font-weight: 700; }
+.hands-btn.on { background: #2e9d5b; color: #fff; box-shadow: 0 0 0 3px rgba(46,157,91,.35); }
+.mic.hands.listening { background: #2e9d5b; animation: pulseg 1.6s infinite; }
+.mic.hands:not(.listening):not(.waiting-note) { background: #5c8f71; }
+@keyframes pulseg { 0% { box-shadow: 0 0 0 0 rgba(46,157,91,.5);} 70% { box-shadow: 0 0 0 20px rgba(46,157,91,0);} 100% { box-shadow: 0 0 0 0 rgba(46,157,91,0);} }

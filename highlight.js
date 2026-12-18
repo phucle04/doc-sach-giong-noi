@@ -119,7 +119,10 @@ export async function paragraphs(pdf, pageNum, Util, bookId) {
   lines.forEach((l, i) => {
     const gap = i ? l.y - lines[i - 1].y : Infinity;
     const indent = l.x0 - minX > 0.015;
-    const newPara = !cur || gap > median * 1.35 || gap < 0 || indent;
+    const prev = lines[i - 1];
+    // dòng trước ngắn và kết thúc bằng dấu câu => hết đoạn
+    const prevEnds = prev && prev.x1 < maxX - 0.08 && /[.!?:…"”»)]$/.test(prev.words[prev.words.length - 1].raw);
+    const newPara = !cur || gap > median * 1.35 || gap < 0 || indent || prevEnds;
     if (newPara) { cur = { lines: [] }; paras.push(cur); }
     cur.lines.push(l);
   });
@@ -127,7 +130,6 @@ export async function paragraphs(pdf, pageNum, Util, bookId) {
   const hs = words.map(w => w.h).sort((a, b) => a - b);
   const medH = hs[Math.floor(hs.length / 2)];
   const body = paras.filter(p => !(p.lines.length === 1 && p.lines[0].h > medH * 1.25));
-  void maxX;
   return body.map(p => {
     const ws = p.lines.flatMap(l => l.words);
     return { text: ws.map(w => w.raw).join(' '), rects: mergeRects(ws) };
