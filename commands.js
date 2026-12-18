@@ -91,8 +91,9 @@ export function parse(text) {
   if (has(norm, 'thu nho', 'nho lai', 'zoom out', 'nho hon', 'chu nho')) return { action: 'zoomOut' };
   if (has(norm, 'vua man hinh', 'co mac dinh', 'binh thuong')) return { action: 'zoomReset' };
 
-  const times = (() => { const m = norm.match(/(\d+|mot|hai|ba|bon|nam) (lan|cai|nac)/); return m ? parseNumber(m[1]) : 1; })();
-  const amount = has(norm, 'nhieu', 'manh', 'mot man hinh', 'ca man hinh') ? 0.9 : has(norm, 'chut', 'it', 'xiu', 'ti') ? 0.25 : 0.6;
+  // Đơn vị lướt là 1 trang: "lướt xuống" = 1 trang, "một chút" = 1/4 trang, "nửa trang", "2 trang", "3 lần"
+  const times = (() => { const m = norm.match(/(\d+|mot|hai|ba|bon|nam) (lan|cai|nac|trang)/); return m ? parseNumber(m[1]) : 1; })();
+  const amount = has(norm, 'chut', 'it', 'xiu', 'ti', 'mot chut', 'mot it') ? 0.25 : has(norm, 'nua trang') ? 0.5 : has(norm, 'nhieu', 'manh') ? 2 : 1;
   if (has(norm, 'xuong', 'cuon xuong', 'luot xuong', 'keo xuong', 'down')) return { action: 'scroll', dir: 1, amount, times };
   if (has(norm, 'len', 'cuon len', 'luot len', 'keo len', 'up')) return { action: 'scroll', dir: -1, amount, times };
 
@@ -108,7 +109,7 @@ export function parse(text) {
 }
 
 export const HELP = [
-  ['Lướt xuống / lướt lên', 'cuộn một đoạn. Thêm "một chút" hoặc "nhiều", "3 lần"'],
+  ['Lướt xuống / lướt lên', 'cuộn đúng 1 trang. "Một chút" = 1/4 trang, "nửa trang", "2 trang"'],
   ['Trang tiếp / trang trước', 'lật sang trang khác'],
   ['Đến trang 25', 'nhảy tới trang bất kỳ; "đầu sách", "cuối sách"'],
   ['Tự động cuộn', 'cuộn chậm liên tục; "nhanh hơn", "chậm hơn", "dừng"'],

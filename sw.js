@@ -1,4 +1,4 @@
-const CACHE = 'docsach-v1';
+const CACHE = 'docsach-v2';
 const SHELL = [
   './', './index.html', './style.css', './app.js', './commands.js', './db.js',
   './manifest.webmanifest', './lib/pdf.min.js', './lib/pdf.worker.min.js',

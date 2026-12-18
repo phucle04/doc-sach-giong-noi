@@ -275,9 +275,12 @@ function flashPage(n) {
   setTimeout(() => d.classList.remove('flash'), 900);
 }
 
-function scrollBy(dir, amount = 0.6, times = 1) {
+// amount tính theo chiều cao 1 trang sách (1 = một trang, 0.25 = một phần tư trang)
+function scrollBy(dir, amount = 1, times = 1) {
   const v = $('viewer');
-  v.scrollBy({ top: dir * v.clientHeight * amount * Math.min(times, 20), behavior: 'smooth' });
+  const d = state.pageEls[state.current - 1];
+  const pageH = d ? d.offsetHeight + 8 : v.clientHeight;
+  v.scrollBy({ top: dir * pageH * amount * Math.min(times, 20), behavior: 'smooth' });
 }
 
 function setZoom(z) {
@@ -508,7 +511,7 @@ function wireDictation(d) {
   d.onState(({ state: st }) => {
     mic.on = st === 'listening';
     setMicUI();
-    if (mic.on) showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú…' : 'Đang nghe…');
+    if (mic.on) showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú… (bấm mic để chốt)' : 'Đang nghe… (nói xong bấm mic để chốt)');
     else { setTimeout(() => { if (!mic.on) showTranscript(''); }, 1500); mic.wantOn = false; }
   });
 }
@@ -549,7 +552,7 @@ function startListening() {
   rec.continuous = false;
   rec.maxAlternatives = 1;
   mic.rec = rec; mic.finalText = '';
-  rec.onstart = () => { mic.on = true; setMicUI(); showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú…' : 'Đang nghe…'); };
+  rec.onstart = () => { mic.on = true; setMicUI(); showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú… (bấm mic để chốt)' : 'Đang nghe… (nói xong bấm mic để chốt)'); };
   rec.onresult = e => {
     let interim = '', fin = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -557,7 +560,7 @@ function startListening() {
       if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
     }
     if (fin) mic.finalText += fin;
-    showTranscript('“' + (mic.finalText + interim).trim() + '”');
+    showTranscript('“' + (mic.finalText + interim).trim() + '”  · bấm mic để chốt');
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
@@ -576,6 +579,12 @@ function startListening() {
     if (mic.wantOn || state.awaitingNote) setTimeout(() => { if ((mic.wantOn || state.awaitingNote) && !mic.on && !tts.on && state.book) startListening(); }, 350);
   };
   try { rec.start(); } catch (e) { console.warn(e); }
+}
+function finishListening() {
+  mic.wantOn = false;
+  showTranscript('Đang xử lý…');
+  if (caps.dictation) caps.dictation.stop().catch(() => {});
+  else try { mic.rec?.stop(); } catch {}
 }
 function stopListening() {
   mic.wantOn = false;
@@ -688,7 +697,9 @@ $('viewer').addEventListener('scroll', onScroll, { passive: true });
 $('viewer').addEventListener('touchstart', () => { if (auto.on) stopAuto(); }, { passive: true });
 
 $('btnMic').addEventListener('click', () => {
-  if (mic.on || state.awaitingNote) { stopListening(); resumeReading(); return; }
+  // Đang nghe: bấm lần nữa để chốt câu và thực hiện luôn
+  if (mic.on) { finishListening(); return; }
+  if (state.awaitingNote) { stopListening(); resumeReading(); return; }
   mic.wantOn = settings.continuous;
   startListening();
 });
