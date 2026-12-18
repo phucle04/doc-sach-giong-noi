@@ -33,54 +33,48 @@ async function pageWords(pdf, pageNum, Util, cacheKey) {
   return out;
 }
 
-function close(a, b) {
-  if (a === b) return 1;
-  if (Math.abs(a.length - b.length) > 2) return 0;
-  // khoảng cách Levenshtein nhỏ
-  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  const d = dp[a.length][b.length];
-  const len = Math.max(a.length, b.length);
-  if (d === 1 && len >= 3) return 0.7;
-  if (d === 2 && len >= 6) return 0.5;
-  return 0;
-}
+// So khớp theo từng chữ cái (bỏ dấu, bỏ khoảng trắng): chịu được nghe sai vài chữ,
+// PDF bị dính/tách chữ, xuống dòng giữa câu.
+const letters = t => fold(t).norm.replace(/[^\p{L}\p{N}]/gu, '');
 
-// Điểm khớp giữa câu nói và một đoạn từ trên trang (so khớp theo thứ tự, cho phép thiếu/thừa vài từ)
-function align(spoken, words, start, end) {
-  const n = spoken.length, m = end - start;
-  const dp = Array.from({ length: n + 1 }, () => new Float32Array(m + 1));
-  for (let i = 1; i <= n; i++)
-    for (let j = 1; j <= m; j++)
-      dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1] + close(spoken[i - 1], words[start + j - 1].key));
-  return dp[n][m];
+// Tìm đoạn con của text gần giống pattern nhất (khoảng cách sửa nhỏ nhất, đầu/cuối tự do)
+function approxSearch(pat, text) {
+  const m = pat.length;
+  let cost = new Int32Array(m + 1), from = new Int32Array(m + 1);
+  for (let i = 0; i <= m; i++) { cost[i] = i; from[i] = 0; }
+  let best = { dist: Infinity, start: 0, end: 0 };
+  for (let j = 1; j <= text.length; j++) {
+    const nc = new Int32Array(m + 1), nf = new Int32Array(m + 1);
+    nc[0] = 0; nf[0] = j;
+    const tc = text[j - 1];
+    for (let i = 1; i <= m; i++) {
+      const sub = cost[i - 1] + (pat[i - 1] === tc ? 0 : 1);
+      const del = cost[i] + 1;      // bỏ 1 chữ trong sách
+      const ins = nc[i - 1] + 1;    // bỏ 1 chữ trong câu nói
+      if (sub <= del && sub <= ins) { nc[i] = sub; nf[i] = from[i - 1]; }
+      else if (del <= ins) { nc[i] = del; nf[i] = from[i]; }
+      else { nc[i] = ins; nf[i] = nf[i - 1]; }
+    }
+    cost = nc; from = nf;
+    if (cost[m] < best.dist) best = { dist: cost[m], start: from[m], end: j };
+  }
+  return best;
 }
 
 export async function findPhrase(pdf, pageNum, phrase, Util, bookId) {
-  const spoken = fold(phrase).norm.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
-  if (!spoken.length) return null;
+  const pat = letters(phrase);
+  if (pat.length < 3) return null;
   const { words } = await pageWords(pdf, pageNum, Util, bookId + ':' + pageNum);
   if (!words.length) return { noText: true };
-  const n = spoken.length;
-  let best = null;
-  // Thử các cửa sổ bắt đầu ở mỗi từ khớp với 1 trong 2 từ đầu câu nói
-  for (let s = 0; s < words.length; s++) {
-    if (!(close(spoken[0], words[s].key) || (n > 1 && close(spoken[1], words[s].key)))) continue;
-    for (const len of [n - 1, n, n + 1, n + 2, Math.round(n * 1.3)]) {
-      if (len < 1) continue;
-      const e = Math.min(words.length, s + len);
-      const sc = align(spoken, words, s, e) / Math.max(n, e - s);
-      if (!best || sc > best.score) best = { score: sc, start: s, end: e };
-    }
-  }
-  if (!best) return { score: 0 };
-  // Bỏ các từ thừa ở cuối không khớp
-  while (best.end - best.start > 1 && !spoken.some(w => close(w, words[best.end - 1].key))) best.end--;
-  const sel = words.slice(best.start, best.end);
-  return { score: best.score, text: sel.map(w => w.raw).join(' '), rects: mergeRects(sel) };
+  let text = '';
+  const owner = [];
+  words.forEach((w, i) => { for (const c of w.key) { text += c; owner.push(i); } });
+  const r = approxSearch(pat, text);
+  if (!isFinite(r.dist) || r.end <= r.start) return { score: 0 };
+  const score = 1 - r.dist / pat.length;
+  const s = owner[r.start], e = owner[r.end - 1] + 1;
+  const sel = words.slice(s, e);
+  return { score, text: sel.map(w => w.raw).join(' '), rects: mergeRects(sel) };
 }
 
 // Gộp các từ cùng dòng thành một khung

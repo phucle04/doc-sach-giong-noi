@@ -432,18 +432,24 @@ function refreshBookmarks() {
 // "Tô đậm <đoạn>": tìm đoạn trên trang đang đọc (và trang kế bên) rồi tô màu
 async function highlightPhrase(phrase) {
   if (!state.pdf) return;
-  phrase = phrase.replace(/^(đoạn|câu|dòng|chữ|cụm|từ)\s+/i, '').trim();
-  if (!phrase) { feedback('Bạn nói "tô đậm" kèm đoạn muốn tô nhé'); return; }
-  const cands = [state.current, state.current + 1, state.current - 1].filter(p => p >= 1 && p <= state.pageCount);
+  phrase = phrase.replace(/^(đoạn văn|đoạn|đọan|câu|dòng|chữ|cụm|từ|doạn)([\s:,.]+|$)/i, '').replace(/^(là|sau|này)[:,]?\s+/i, '').trim();
+  if (phrase.length < 3) {
+    // Nói "tô đậm đoạn" rồi ngừng: chờ câu tiếp theo là nội dung cần tô
+    state.awaitingNote = 'hl'; setMicUI();
+    toast('Mời bạn đọc đoạn cần tô…', 3000);
+    if (settings.speakBack) say('Mời bạn đọc đoạn cần tô');
+    return 'ask';
+  }
+  const cands = [state.current, state.current + 1, state.current - 1, state.current + 2].filter(p => p >= 1 && p <= state.pageCount);
   let best = null, noText = true;
   for (const p of cands) {
     const r = await findPhrase(state.pdf, p, phrase, pdfjsLib.Util, state.book.id);
     if (!r || r.noText) continue;
     noText = false;
-    if (r.score && (!best || r.score > best.score + 0.05)) best = { ...r, page: p };
+    if (r.score > 0 && (!best || r.score > best.score + 0.03)) best = { ...r, page: p };
   }
   if (noText) { feedback('Trang này là ảnh scan, không có chữ để tô'); return; }
-  if (!best || best.score < 0.45) { feedback(`Không tìm thấy “${phrase}” trên trang này`); return; }
+  if (!best || best.score < 0.6) { feedback(`Không tìm thấy “${phrase}” trên trang này`); return; }
   const n = { id: uid(), bookId: state.book.id, page: best.page, text: best.text, type: 'highlight', rects: best.rects, created: Date.now() };
   await db.putNote(n);
   state.notes.push(n);
@@ -574,7 +580,7 @@ function wireDictation(d) {
   d.onState(({ state: st }) => {
     mic.on = st === 'listening';
     setMicUI();
-    if (mic.on) showTranscript(state.awaitingNote ? 'Đang nghe nội dung ghi chú… (bấm mic để chốt)' : 'Đang nghe… (nói xong bấm mic để chốt)');
+    if (mic.on) showTranscript(state.awaitingNote ? (state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)') : 'Đang nghe… (nói xong bấm mic để chốt)');
     else {
       // Bấm ✓ mà máy chưa kịp trả câu chốt: dùng phần đã nghe được
       if (mic.manualDone && mic.interim.trim()) { const t = mic.interim.trim(); mic.interim = ''; handleSpeech(t); }
@@ -656,7 +662,7 @@ function startListening() {
   mic.rec = rec; mic.finalText = ''; mic.interim = ''; mic.manualDone = false;
   rec.onstart = () => {
     mic.on = true; setMicUI();
-    if (state.awaitingNote) showTranscript('Đang nghe nội dung ghi chú… (bấm ✓ để chốt)');
+    if (state.awaitingNote) showTranscript(state.awaitingNote === 'hl' ? 'Đọc đoạn cần tô… (bấm ✓ để chốt)' : 'Đang nghe nội dung ghi chú… (bấm ✓ để chốt)');
     else if (mic.wantOn) { if ($('transcript').hidden || /^🎧/.test($('transcript').textContent)) showTranscript('🎧 Đang nghe liên tục, cứ nói lệnh'); }
     else showTranscript('Đang nghe… (nói xong bấm ✓ để chốt)');
   };
@@ -716,6 +722,12 @@ function stopListening() {
 
 function handleSpeech(text) {
   setTimeout(() => showTranscript(mic.wantOn && mic.on ? '🎧 Đang nghe liên tục, cứ nói lệnh' : ''), 1500);
+  if (state.awaitingNote === 'hl') {
+    state.awaitingNote = false; setMicUI();
+    if (/^(huỷ|hủy|thôi|bỏ qua)$/i.test(text.trim())) { feedback('Đã huỷ tô đậm'); resumeReading(); return; }
+    highlightPhrase(text).then(() => resumeReading());
+    return;
+  }
   if (state.awaitingNote) {
     state.awaitingNote = false; setMicUI();
     if (/^(huỷ|hủy|thôi|bỏ qua)$/i.test(text.trim())) { feedback('Đã huỷ ghi chú'); resumeReading(); return; }
@@ -745,11 +757,11 @@ async function runCommand(cmd, raw) {
     }
     case 'note': await addNote(cmd.text); feedback(`Đã ghi chú trang ${state.current}: ${cmd.text}`); break;
     case 'noteAsk':
-      state.awaitingNote = true; setMicUI();
+      state.awaitingNote = 'note'; setMicUI();
       toast('Mời bạn đọc nội dung ghi chú…', 3000);
       if (settings.speakBack) say('Mời bạn đọc nội dung ghi chú');
       return; // onend sẽ mở lại mic
-    case 'highlight': await highlightPhrase(cmd.text); break;
+    case 'highlight': if (await highlightPhrase(cmd.text) === 'ask') return; break;
     case 'highlightPara': await highlightParagraph(cmd.n); break;
     case 'unhighlight': await removeLastHighlight(); break;
     case 'bookmark': await addNote(`Đánh dấu trang ${state.current}`, 'bookmark'); feedback(`Đã đánh dấu trang ${state.current}`); break;

@@ -53,11 +53,11 @@ export function parse(text) {
   if (!norm) return { action: 'none' };
 
   // Tô đậm (highlight) một đoạn trên trang
-  const HL_KEYS = ['to dam', 'to mau', 'to vang', 'highlight', 'danh dau doan', 'danh dau cau', 'gach chan', 'boi den', 'boi vang'];
+  const HL_KEYS = ['to dam lai', 'to dam', 'boi dam', 'in dam', 'lam dam', 'to mau', 'to vang', 'highlight', 'danh dau doan', 'danh dau cau', 'gach chan', 'boi den', 'boi vang'];
   if (has(norm, 'bo to dam', 'xoa to dam', 'huy to dam', 'bo to mau', 'xoa to mau', 'bo highlight', 'xoa highlight')) return { action: 'unhighlight' };
   if (!/^(ghi chu|ghi lai|ghi nho|note)( |$)/.test(norm) && HL_KEYS.some(k => has(lead0(norm), k))) {
     // "tô đậm đoạn thứ 2 (trong trang)", "tô đậm đoạn đầu", "tô đậm đoạn cuối"
-    const pm = norm.match(/(?:to dam|to mau|to vang|highlight|boi den|boi vang|gach chan|danh dau) (?:doan|khoan|paragraph) (thu |so )?(.+?)( (trong|cua|o) trang( nay)?)?$/);
+    const pm = norm.match(/(?:to dam|boi dam|in dam|lam dam|to mau|to vang|highlight|boi den|boi vang|gach chan|danh dau) (?:doan|khoan|paragraph) (thu |so )?(.+?)( (trong|cua|o) trang( nay)?)?$/);
     if (pm) {
       const rest = pm[2].trim();
       if (/^(dau|dau tien|thu nhat|nhat)$/.test(rest)) return { action: 'highlightPara', n: 1 };
